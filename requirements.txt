@@ -1,5 +1,5 @@
 matplotlib
-yfinance
+pycoingecko
 pandas
 numpy
 scikit-learn

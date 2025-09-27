@@ -1,7 +1,7 @@
 import ssl
 import argparse
 import matplotlib.pyplot as plt
-import yfinance as yf
+from pycoingecko import CoinGeckoAPI
 import pandas as pd
 import numpy as np
 from sklearn.model_selection import train_test_split
@@ -9,8 +9,7 @@ from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_squared_error, r2_score
 from datetime import datetime, timedelta
 
-# SSL context for yfinance download
-ssl._create_default_https_context = ssl._create_unverified_context
+
 
 def generate_mock_sentiment_data(start_date, end_date):
     """Generates mock sentiment data for a given date range."""
@@ -21,15 +20,43 @@ def generate_mock_sentiment_data(start_date, end_date):
     return sentiment_data
 
 def get_crypto_data(symbol, start_date, end_date):
-    """Fetches cryptocurrency data from Yahoo Finance and calculates technical indicators."""
+    """Fetches cryptocurrency data from CoinGecko and calculates technical indicators."""
     try:
-        data = yf.download(symbol, start=start_date, end=end_date)
-        if data.empty:
-            raise ValueError("Downloaded data is empty. Check the symbol or date range.")
+        cg = CoinGeckoAPI()
         
-        if isinstance(data.columns, pd.MultiIndex):
-            data.columns = data.columns.get_level_values(1)
-            
+        # Basic symbol mapping
+        symbol_map = {
+            'BTC-USD': {'id': 'bitcoin', 'vs': 'usd'},
+            'ETH-USD': {'id': 'ethereum', 'vs': 'usd'},
+        }
+        
+        if symbol not in symbol_map:
+            raise ValueError(f"Symbol {symbol} not supported. Please use one of {list(symbol_map.keys())}")
+
+        coin_id = symbol_map[symbol]['id']
+        vs_currency = symbol_map[symbol]['vs']
+
+        # Convert dates to timestamps
+        from_timestamp = datetime.strptime(start_date, '%Y-%m-%d').timestamp()
+        to_timestamp = datetime.strptime(end_date, '%Y-%m-%d').timestamp()
+
+        # Fetch data
+        chart = cg.get_coin_market_chart_range_by_id(
+            id=coin_id, 
+            vs_currency=vs_currency, 
+            from_timestamp=from_timestamp, 
+            to_timestamp=to_timestamp
+        )
+
+        if not chart or not chart.get('prices'):
+            raise ValueError("Downloaded data is empty. Check the symbol or date range.")
+
+        # Process data into DataFrame, resampling to ensure unique daily entries
+        prices = chart['prices']
+        data = pd.DataFrame(prices, columns=['Date', 'Close'])
+        data['Date'] = pd.to_datetime(data['Date'], unit='ms')
+        data = data.set_index('Date').resample('D').last()
+        
         # Standard features
         data['Daily Return'] = data['Close'].pct_change()
         data['Volatility (7d)'] = data['Daily Return'].rolling(window=7).std()
@@ -49,20 +76,16 @@ def get_crypto_data(symbol, start_date, end_date):
         data['RSI'] = 100 - (100 / (1 + rs))
         
         return data
+
     except Exception as e:
         print(f"Error downloading data: {e}")
         return None
 
 def prepare_data(crypto_data, sentiment_data):
     """Merges crypto and sentiment data and prepares it for modeling."""
-    crypto_data = crypto_data.reset_index()
-    sentiment_data = sentiment_data.reset_index()
-
-    crypto_data['Date'] = pd.to_datetime(crypto_data['Date'])
-    sentiment_data['Date'] = pd.to_datetime(sentiment_data['Date'])
-
-    crypto_data.set_index('Date', inplace=True)
-    sentiment_data.set_index('Date', inplace=True)
+    # Normalize index to midnight for proper alignment
+    crypto_data.index = crypto_data.index.normalize()
+    sentiment_data.index = sentiment_data.index.normalize()
 
     merged_data = pd.concat([crypto_data, sentiment_data], axis=1)
     merged_data['Lagged Sentiment'] = merged_data['Sentiment Score'].shift(1)
@@ -178,10 +201,15 @@ def main(symbol, start_date, end_date):
     plot_results(crypto_data_with_sentiment, y_test, y_pred)
 
 if __name__ == '__main__':
+    # Calculate dynamic default dates (last 90 days)
+    today = datetime.now()
+    end_date_default = today.strftime('%Y-%m-%d')
+    start_date_default = (today - timedelta(days=90)).strftime('%Y-%m-%d')
+
     parser = argparse.ArgumentParser(description='Cryptocurrency Analysis Tool')
     parser.add_argument('--symbol', type=str, default='BTC-USD', help='Cryptocurrency symbol (e.g., BTC-USD)')
-    parser.add_argument('--start_date', type=str, default='2020-01-01', help='Start date in YYYY-MM-DD format')
-    parser.add_argument('--end_date', type=str, default='2023-12-31', help='End date in YYYY-MM-DD format')
+    parser.add_argument('--start_date', type=str, default=start_date_default, help='Start date in YYYY-MM-DD format')
+    parser.add_argument('--end_date', type=str, default=end_date_default, help='End date in YYYY-MM-DD format')
     args = parser.parse_args()
 
     main(args.symbol, args.start_date, args.end_date)
