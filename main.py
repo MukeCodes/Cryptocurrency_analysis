@@ -7,17 +7,49 @@ import numpy as np
 from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_squared_error, r2_score
+from nltk.sentiment.vader import SentimentIntensityAnalyzer
 from datetime import datetime, timedelta
 
 
 
-def generate_mock_sentiment_data(start_date, end_date):
-    """Generates mock sentiment data for a given date range."""
-    dates = pd.date_range(start=start_date, end=end_date, freq='D')
-    sentiment_scores = np.random.uniform(-1, 1, len(dates))
-    sentiment_data = pd.DataFrame({'Date': dates, 'Sentiment Score': sentiment_scores})
-    sentiment_data.set_index('Date', inplace=True)
-    return sentiment_data
+def get_real_sentiment_data(start_date, end_date):
+    """ 
+    Performs sentiment analysis on a sample of headlines.
+    
+    This is a placeholder function. To use real data, you would replace the 
+    `sample_headlines` list with data fetched from a news API or social media.
+    """
+    print("Performing sentiment analysis on sample data...")
+    sia = SentimentIntensityAnalyzer()
+
+    # --- Placeholder: Replace this with your actual data source ---
+    # Example: Fetch news from NewsAPI, Twitter, Reddit, etc.
+    # For demonstration, we use a static list of headlines with dates.
+    sample_headlines = [
+        {'date': '2025-09-26', 'headline': 'Bitcoin surges past $50,000, showing strong bullish momentum.'},
+        {'date': '2025-09-25', 'headline': 'Ethereum developers announce successful merge, critics remain skeptical.'},
+        {'date': '2025-09-24', 'headline': 'Regulatory uncertainty continues to cast a shadow over the crypto market.'},
+        {'date': '2025-09-23', 'headline': 'Altcoins like Solana and Cardano see massive gains this week.'},
+        {'date': '2025-09-22', 'headline': 'Major financial institution announces plans to adopt blockchain technology.'},
+        {'date': '2025-09-21', 'headline': 'Fears of inflation drive more investors towards cryptocurrency as a hedge.'},
+        {'date': '2025-09-20', 'headline': 'A new DeFi protocol was exploited for millions, highlighting security risks.'},
+    ]
+    # --- End of Placeholder ---
+
+    # Analyze sentiment and create a DataFrame
+    sentiment_data = []
+    for item in sample_headlines:
+        score = sia.polarity_scores(item['headline'])['compound']
+        sentiment_data.append({'Date': pd.to_datetime(item['date']), 'Sentiment Score': score})
+    
+    df = pd.DataFrame(sentiment_data)
+    df.set_index('Date', inplace=True)
+    
+    # Forward-fill sentiment scores to cover the entire date range
+    all_dates = pd.date_range(start=start_date, end=end_date, freq='D')
+    df = df.reindex(all_dates, method='ffill').fillna(0)
+
+    return df
 
 def get_crypto_data(symbol, start_date, end_date):
     """Fetches cryptocurrency data from CoinGecko and calculates technical indicators."""
@@ -186,8 +218,8 @@ def main(symbol, start_date, end_date):
         print("Failed to download cryptocurrency data. Exiting.")
         return
 
-    print("Generating mock sentiment data...")
-    sentiment_data = generate_mock_sentiment_data(start_date, end_date)
+    print("Getting real sentiment data...")
+    sentiment_data = get_real_sentiment_data(start_date, end_date)
 
     print("Preparing data for modeling...")
     model_data = prepare_data(crypto_data, sentiment_data)

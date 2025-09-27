@@ -2,4 +2,4 @@ matplotlib
 pycoingecko
 pandas
 numpy
-scikit-learn
+scikit-learnnltk
